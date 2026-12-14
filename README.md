@@ -23,7 +23,10 @@ Download the model once after the containers start:
 
 ```powershell
 docker compose exec ollama ollama pull qwen3:4b
+docker compose exec ollama ollama pull nomic-embed-text
 ```
+
+The second model turns notes and column descriptions into vectors for search (see below). If you skip it, set `EMBEDDING_MODEL=` (empty) in `.env` and InsightForge falls back to its built-in word-matching embedder.
 
 The default `.env.example` configures the local model with no paid API key. `LLM_TIMEOUT_SECONDS` bounds the response wait for cold model startup (default 120 seconds); `OLLAMA_KEEP_ALIVE` keeps the model resident after a request (default 10 minutes). To use a hosted OpenAI-compatible provider instead, change `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in `.env`, then recreate the app container. Never commit `.env`.
 
@@ -45,6 +48,30 @@ The default `.env.example` configures the local model with no paid API key. `LLM
 
 The landing page includes a synthetic sales scenario with a deliberately weakening region, so the Decision Radar can be explored immediately without preparing a file. It demonstrates how the tool attributes an observed change; it does not claim a real company result or prove a cause.
 
+## Notes and search
+
+A CSV holds numbers but not the reasons behind them. If west orders fell because a promotion ended, nothing in the file says so. Each dataset now has a Notes panel for that kind of context.
+
+When you upload a dataset, InsightForge writes a short description of it and of every column (type, range, examples, missing values). Those descriptions and your notes are split into chunks of about 900 characters, embedded, and stored in PostgreSQL with pgvector, using an HNSW index for cosine similarity. When you ask a question, the four closest chunks above a score cut-off are passed to the model next to the analysis tools, and the answer cites them as [S1], [S2]. The sources are listed under the answer so you can check them. Without an LLM configured, the answer still points to a matching note.
+
+The search box at the top searches notes and column descriptions across all datasets.
+
+Embeddings come from any OpenAI-compatible `/embeddings` endpoint. The Docker setup uses `nomic-embed-text` through Ollama, so nothing leaves your machine. Vectors are 768 dimensions; a model with a different size is rejected with a clear error instead of being stored. Each vector records the model that made it, and search only compares vectors from the current model. After switching models, call `POST /api/knowledge/reindex`.
+
+With no embedding model set, a hashing embedder built on scikit-learn is used instead. It needs no download, which keeps the no-Docker quick start and the tests working, but it matches words, not meaning. `scripts/eval_retrieval.py` measures this on the sample dataset with four test notes and twelve questions:
+
+| Embedder | Questions sharing words with the answer (8) | Paraphrased questions (4) |
+|---|---|---|
+| local-hash | 8 of 8 found first | 1 of 4 found first, 2 of 4 in the top 3 |
+
+Run the same script with `EMBEDDING_MODEL=nomic-embed-text` to measure the semantic model on your machine. The paraphrases ("deliveries stopped because the depot relocated" for a note about a warehouse move) are the ones it should get right and word matching cannot.
+
+The score cut-off is 0.2 for local-hash, where matches on the test notes scored 0.28 to 0.38 and the next best results 0.16 or less. For semantic models it starts at 0.45, because they give unrelated text higher scores too. Set `RAG_MIN_SCORE` to tune it.
+
+If you upgrade an existing install, datasets uploaded before this version are not in search yet. Call `POST /api/knowledge/reindex` once to add them.
+
+Notes are stored with the dataset and deleted with it. Retrieved text is passed to the model as data, and the system prompt tells it not to follow instructions found in notes or cell values.
+
 ## API overview
 
 Interactive OpenAPI docs are available at `/docs`.
@@ -60,7 +87,10 @@ Interactive OpenAPI docs are available at `/docs`.
 - `POST /api/datasets/{id}/analysis/anomalies`
 - `POST /api/datasets/{id}/analysis/statistical-test` (supported names: `normality_shapiro`, `two_group_ttest`, `spearman`)
 - `POST /api/datasets/{id}/analysis/decision-brief`
-- `POST /api/datasets/{id}/ask`
+- `POST /api/datasets/{id}/ask` (response includes `sources` used for citations)
+- `GET /api/datasets/{id}/notes`, `POST /api/datasets/{id}/notes`, `DELETE /api/datasets/{id}/notes/{note_id}`
+- `GET /api/search?q=...&dataset_id=...` (dataset_id is optional; without it all datasets are searched)
+- `POST /api/knowledge/reindex`
 - `DELETE /api/datasets/{id}`
 
 ## Data and limitations
@@ -75,7 +105,15 @@ Run the fast analysis checks from the project folder:
 pytest -q
 ```
 
-The tests cover statistics, anomaly methods, Decision Radar attribution, validated assistant output, and invalid-column handling. Database persistence is exercised by running the Docker stack and checking `/api/health`; PostgreSQL schema changes apply through Alembic at app startup. Existing unversioned InsightForge tables are preserved and recorded in the initial migration.
+The tests cover statistics, anomaly methods, Decision Radar attribution, validated assistant output, invalid-column handling, chunking, notes, search, citations and the embedding client. One test runs the notes and search flow against a real PostgreSQL database with pgvector; it is skipped unless you point it at one:
+
+```powershell
+docker run -d --name insightforge-test-db -e POSTGRES_PASSWORD=test -p 5433:5432 pgvector/pgvector:pg17
+$env:INSIGHTFORGE_TEST_DATABASE_URL = "postgresql://postgres:test@localhost:5433/postgres"
+pytest -q
+docker rm -f insightforge-test-db
+```
+ Database persistence is exercised by running the Docker stack and checking `/api/health`; PostgreSQL schema changes apply through Alembic at app startup. Existing unversioned InsightForge tables are preserved and recorded in the initial migration.
 
 ## Design notes
 
