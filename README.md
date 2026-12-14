@@ -64,7 +64,7 @@ With no embedding model set, a hashing embedder built on scikit-learn is used in
 |---|---|---|
 | local-hash | 8 of 8 found first | 1 of 4 found first, 2 of 4 in the top 3 |
 
-Run the same script with `EMBEDDING_MODEL=nomic-embed-text` to measure the semantic model on your machine. The paraphrases ("deliveries stopped because the depot relocated" for a note about a warehouse move) are the ones it should get right and word matching cannot.
+To measure the semantic model, run the script inside the app container, where it can reach Ollama: `docker compose exec insightforge python scripts/eval_retrieval.py`. The paraphrases ("deliveries stopped because the depot relocated" for a note about a warehouse move) are the ones it should get right and word matching cannot.
 
 The score cut-off is 0.2 for local-hash, where matches on the test notes scored 0.28 to 0.38 and the next best results 0.16 or less. For semantic models it starts at 0.45, because they give unrelated text higher scores too. Set `RAG_MIN_SCORE` to tune it.
 
