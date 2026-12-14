@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY alembic.ini ./alembic.ini
 COPY migrations ./migrations
+COPY scripts ./scripts
 RUN mkdir -p /app/data && useradd --create-home appuser && chown -R appuser:appuser /app
 USER appuser
 EXPOSE 8000

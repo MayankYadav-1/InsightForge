@@ -10,14 +10,16 @@ from pathlib import Path
 
 import pandas as pd
 import plotly
-from fastapi import FastAPI, File, HTTPException, UploadFile
+import httpx
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
-from app import analysis, assistant, storage
-from app.config import DATA_DIR, MAX_COLUMNS, MAX_ROWS, MAX_UPLOAD_BYTES
+from app import analysis, assistant, embeddings, knowledge, storage
+from app.config import DATA_DIR, MAX_COLUMNS, MAX_NOTE_CHARS, MAX_ROWS, MAX_UPLOAD_BYTES
 from app.observability import configure_logging
 
 
@@ -83,6 +85,22 @@ def validate_column_names(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def index_profile_quietly(dataset_id: str, name: str, df: pd.DataFrame) -> bool:
+    # The upload or clean already succeeded; an embedding server that is down
+    # should not undo it. Search catches up after POST /api/knowledge/reindex.
+    try:
+        knowledge.index_profile(dataset_id, name, df)
+        return True
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Could not index dataset %s for search: %s", dataset_id, exc)
+        return False
+
+
+class NoteRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    text: str = Field(min_length=1, max_length=MAX_NOTE_CHARS)
+
+
 class CleanRequest(BaseModel):
     drop_duplicates: bool = True
     impute: str = Field(default="none", pattern="^(none|median|mean|mode)$")
@@ -128,7 +146,8 @@ def home():
 def health():
     database = "postgresql" if storage._postgres_enabled() else "local files"
     ready = storage.database_health()
-    return {"status": "ok" if ready else "degraded", "database": database, "database_ready": ready, "ai_enabled": bool(assistant.LLM_API_KEY)}
+    return {"status": "ok" if ready else "degraded", "database": database, "database_ready": ready, "ai_enabled": bool(assistant.LLM_API_KEY),
+            "embeddings": {"provider": embeddings.provider(), "model": embeddings.model_name()}}
 
 
 @app.get("/api/metrics", include_in_schema=False)
@@ -171,7 +190,8 @@ async def upload_dataset(file: UploadFile = File(...)):
         metadata = {"id": dataset_id, "name": Path(file.filename).name[:160], "rows": int(len(df)), "columns": int(len(df.columns)), "column_names": [str(c) for c in df.columns], "created_at": now, "updated_at": now, "active_file": "original.csv"}
         storage.save_dataset(dataset_id, temp_path, metadata, df)
         temp_path = None
-        return {"dataset": metadata, "profile": analysis.profile(df)}
+        indexed = await run_in_threadpool(index_profile_quietly, dataset_id, metadata["name"], df)
+        return {"dataset": metadata, "profile": analysis.profile(df), "search_indexed": indexed}
     finally:
         await file.close()
         if temp_path and temp_path.exists():
@@ -204,6 +224,7 @@ def clean_dataset(dataset_id: str, request: CleanRequest):
     meta["columns"] = len(cleaned.columns)
     meta["column_names"] = [str(c) for c in cleaned.columns]
     storage.save_metadata(dataset_id, meta)
+    index_profile_quietly(dataset_id, meta["name"], cleaned)
     return {"report": report, "profile": analysis.profile(cleaned)}
 
 
@@ -242,11 +263,60 @@ def dataset_decision_brief(dataset_id: str, request: DecisionBriefRequest):
         raise HTTPException(422, str(exc))
 
 
+@app.get("/api/datasets/{dataset_id}/notes")
+def dataset_notes(dataset_id: str):
+    try:
+        return {"notes": knowledge.list_notes(dataset_id)}
+    except FileNotFoundError:
+        raise HTTPException(404, "Dataset not found")
+
+
+@app.post("/api/datasets/{dataset_id}/notes", status_code=201)
+def add_dataset_note(dataset_id: str, request: NoteRequest):
+    try:
+        return knowledge.add_note(dataset_id, request.title, request.text)
+    except FileNotFoundError:
+        raise HTTPException(404, "Dataset not found")
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "The embedding service failed. Check EMBEDDING_MODEL and that the model is pulled.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@app.delete("/api/datasets/{dataset_id}/notes/{note_id}", status_code=204)
+def remove_dataset_note(dataset_id: str, note_id: str):
+    try:
+        found = knowledge.delete_note(dataset_id, note_id)
+    except FileNotFoundError:
+        raise HTTPException(404, "Dataset not found")
+    if not found:
+        raise HTTPException(404, "Note not found")
+    return Response(status_code=204)
+
+
+@app.get("/api/search")
+def search(q: str = Query(min_length=2, max_length=500), dataset_id: str | None = None, k: int = Query(8, ge=1, le=20)):
+    try:
+        return {"query": q, "results": knowledge.search(q, dataset_id, k=k)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "The embedding service failed. Check EMBEDDING_MODEL and that the model is pulled.") from exc
+
+
+@app.post("/api/knowledge/reindex")
+def reindex_knowledge():
+    try:
+        return knowledge.reindex_all()
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "The embedding service failed. Check EMBEDDING_MODEL and that the model is pulled.") from exc
+
+
 @app.post("/api/datasets/{dataset_id}/ask")
 async def ask_dataset(dataset_id: str, request: AskRequest):
     df = read_dataset(dataset_id)
     try:
-        return await assistant.answer(request.question, df)
+        return await assistant.answer(request.question, df, dataset_id)
     except Exception as exc:
         raise HTTPException(502, "The AI service failed. Check its configuration and try again.") from exc
 
