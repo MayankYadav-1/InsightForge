@@ -36,3 +36,4 @@
 .text-btn:focus-visible,.search-hit:focus-visible,.sources summary:focus-visible{outline:2px solid #87ad86;outline-offset:2px}
 @media(max-width:1000px){.search input{width:180px}}
 @media(max-width:700px){.notes-layout{grid-template-columns:1fr}.breadcrumbs{display:none}.top-actions{flex:1;min-width:0;gap:8px}.search{flex:1;min-width:0}.search input{width:100%}.search-results{position:fixed;left:66px;right:8px;top:62px;width:auto}}
+.nav-item.locked{opacity:.4;cursor:not-allowed}.nav-item.locked:hover{background:transparent}

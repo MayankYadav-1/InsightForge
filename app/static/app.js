@@ -10,8 +10,22 @@ async function api(path, options={}) {
   return response.json();
 }
 function toast(text) { const el=$('toast'); el.textContent=text; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),2800); }
-function showWorkspace() { $('empty').classList.add('hidden'); $('dashboard').classList.remove('hidden'); }
-function showEmpty() { $('dashboard').classList.add('hidden'); $('empty').classList.remove('hidden'); currentId=null; }
+// Data explorer, Analysis and AI assistant need an open dataset. Overview is always available.
+function updateNav() {
+  const hasData=Boolean(currentId);
+  document.querySelectorAll('.nav-item').forEach(b=>{
+    const locked=b.dataset.view!=='overview' && !hasData;
+    b.classList.toggle('locked',locked);
+    b.setAttribute('aria-disabled',locked?'true':'false');
+    b.title=locked?'Upload a CSV or open one from Your data first':'';
+  });
+  if(!hasData){
+    document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view==='overview'));
+    $('crumb').textContent='Overview';
+  }
+}
+function showWorkspace() { $('empty').classList.add('hidden'); $('dashboard').classList.remove('hidden'); updateNav(); }
+function showEmpty() { $('dashboard').classList.add('hidden'); $('empty').classList.remove('hidden'); currentId=null; updateNav(); }
 function setBusy(button,busy,label) { button.disabled=busy; button.dataset.label ||= button.textContent; button.textContent=busy?label:button.dataset.label; }
 const displayNumber = (n) => Number(n || 0).toLocaleString(undefined,{maximumFractionDigits:2});
 async function refreshList() {
@@ -69,8 +83,9 @@ function renderAnswer(out) {
 async function ask(question) { if(!question.trim())return; $('answer').textContent='Analyzing your question…';$('answer').classList.remove('hidden');const b=$('ask-btn');setBusy(b,true,'Thinking…');try{renderAnswer(await api(`/api/datasets/${currentId}/ask`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})}));}catch(e){$('answer').textContent=e.message;}finally{setBusy(b,false)} }
 $('ask-btn').onclick=()=>ask($('question').value); $('question').onkeydown=e=>{if(e.key==='Enter')ask($('question').value)}; document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>{$('question').value=b.textContent;ask(b.textContent)});
 $('download-btn').onclick=()=>{window.location=`/api/datasets/${currentId}/download`};
-document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('crumb').textContent=b.textContent.trim();if(currentId){const target={overview:'dataset-name',data:'profile-body',analysis:'correlation-list',assistant:'question'}[b.dataset.view];$(target)?.scrollIntoView({behavior:'smooth',block:'center'});}});
+document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{if(b.classList.contains('locked')){toast('Upload a CSV or open one from Your data first.');return;}document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('crumb').textContent=b.textContent.trim();if(currentId){const target={overview:'dataset-name',data:'profile-body',analysis:'correlation-list',assistant:'question'}[b.dataset.view];$(target)?.scrollIntoView({behavior:'smooth',block:'center'});}});
 document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>{$('question').value=b.textContent;ask(b.textContent)});
+updateNav();
 refreshList().catch(()=>{});
 
 const noteDate=(iso)=>new Date(iso).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
