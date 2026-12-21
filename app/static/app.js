@@ -1,4 +1,5 @@
 let currentId = null;
+let demoMode = false;
 let currentProfile = null;
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Number(n || 0).toLocaleString();
@@ -64,7 +65,7 @@ async function upload(file) {
   finally {label.innerHTML='Drop your CSV here or <u>browse files</u>'; $('file-input').value='';}
 }
 $('file-input').onchange=e=>upload(e.target.files[0]);
-$('demo-btn').onclick=async()=>{try{const response=await fetch('/static/sample_revenue.csv');if(!response.ok)throw new Error('Could not load the sample dataset');const file=new File([await response.blob()],'sample_revenue_risk.csv',{type:'text/csv'});await upload(file);}catch(e){$('upload-error').textContent=e.message;$('upload-error').classList.remove('hidden')}};
+$('demo-btn').onclick=async()=>{try{if(demoMode){const {datasets}=await api('/api/datasets');if(datasets.length)await loadDataset(datasets[0].id);return;}const response=await fetch('/static/sample_revenue.csv');if(!response.ok)throw new Error('Could not load the sample dataset');const file=new File([await response.blob()],'sample_revenue_risk.csv',{type:'text/csv'});await upload(file);}catch(e){$('upload-error').textContent=e.message;$('upload-error').classList.remove('hidden')}};
 $('upload-top').onclick=()=>$('file-input').click();
 $('upload-again').onclick=()=>{$('file-input').click();};
 const dz=$('dropzone'); dz.ondragover=e=>{e.preventDefault();dz.classList.add('dragover')}; dz.ondragleave=()=>dz.classList.remove('dragover'); dz.ondrop=e=>{e.preventDefault();dz.classList.remove('dragover');upload(e.dataTransfer.files[0])};
@@ -86,6 +87,7 @@ $('download-btn').onclick=()=>{window.location=`/api/datasets/${currentId}/downl
 document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{if(b.classList.contains('locked')){toast('Upload a CSV or open one from Your data first.');return;}document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('crumb').textContent=b.textContent.trim();if(currentId){const target={overview:'dataset-name',data:'profile-body',analysis:'correlation-list',assistant:'question'}[b.dataset.view];$(target)?.scrollIntoView({behavior:'smooth',block:'center'});}});
 document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>{$('question').value=b.textContent;ask(b.textContent)});
 updateNav();
+fetch('/api/health').then(r=>r.json()).then(h=>{if(!h.demo)return;demoMode=true;document.body.classList.add('demo');$('demo-banner').classList.remove('hidden');$('workspace-label').textContent='Public demo';$('clean-btn').closest('article').classList.add('hidden');return api('/api/datasets');}).then(r=>{if(r&&r.datasets.length)return loadDataset(r.datasets[0].id);}).catch(()=>{});
 refreshList().catch(()=>{});
 
 const noteDate=(iso)=>new Date(iso).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});

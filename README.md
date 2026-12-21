@@ -149,6 +149,12 @@ Interactive OpenAPI docs are available at `/docs`.
 
 This is a single-user local application. Uploaded CSVs are stored on disk and are not sent to an LLM unless you enable the optional provider; only the question, column metadata, and compact tool results are sent. Docker Compose runs PostgreSQL and stores dataset records as JSONB so arbitrary CSV schemas can be supported. For a no-Docker quick start, the same storage layer uses local CSV and JSON files. The app is designed for localhost use and does not include user accounts or multi-tenant authorization.
 
+## Public demo mode
+
+Set `INSIGHTFORGE_DEMO_MODE=true` to run a read-only copy that is safe to put on a public URL. On the first start with an empty database it loads `sample_revenue.csv` and one sample note, and the app opens straight on that dataset. Uploads, cleaning, note changes, deletes and reindexing are refused with HTTP 403, so a visitor cannot store or remove anything. Charts, Decision Radar, search and questions still work. A banner tells visitors it is a demo.
+
+Answers from the AI model need an Ollama server. A hosted demo without one falls back to the local analysis summaries.
+
 ## Verify the project
 
 Run the fast analysis checks from the project folder:

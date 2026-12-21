@@ -4,6 +4,8 @@ from pathlib import Path
 
 DATA_DIR = Path(os.getenv("INSIGHTFORGE_DATA_DIR", "./data")).resolve()
 MAX_UPLOAD_BYTES = int(os.getenv("INSIGHTFORGE_MAX_UPLOAD_MB", "25")) * 1024 * 1024
+# Public demo: sample data only, nothing can be uploaded, cleaned, edited or deleted.
+DEMO_MODE = os.getenv("INSIGHTFORGE_DEMO_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
 MAX_ROWS = int(os.getenv("INSIGHTFORGE_MAX_ROWS", "250000"))
 MAX_COLUMNS = int(os.getenv("INSIGHTFORGE_MAX_COLUMNS", "250"))
 LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()

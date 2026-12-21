@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from app import analysis, assistant, embeddings, knowledge, storage
-from app.config import DATA_DIR, MAX_COLUMNS, MAX_NOTE_CHARS, MAX_ROWS, MAX_UPLOAD_BYTES
+from app.config import DATA_DIR, DEMO_MODE, MAX_COLUMNS, MAX_NOTE_CHARS, MAX_ROWS, MAX_UPLOAD_BYTES
 from app.observability import configure_logging
 
 
@@ -30,6 +30,24 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), na
 app.mount("/vendor", StaticFiles(directory=Path(plotly.__file__).parent / "package_data"), name="vendor")
 HTTP_REQUESTS = Counter("insightforge_http_requests_total", "HTTP requests", ["method", "route", "status"])
 HTTP_DURATION = Histogram("insightforge_http_request_duration_seconds", "HTTP request latency", ["method", "route"])
+
+
+# Requests the public demo refuses. Reading, charts, analysis and questions still work.
+DEMO_BLOCKED = [
+    ("POST", re.compile(r"^/api/datasets$")),
+    ("POST", re.compile(r"^/api/datasets/[^/]+/clean$")),
+    ("DELETE", re.compile(r"^/api/datasets/[^/]+$")),
+    ("POST", re.compile(r"^/api/datasets/[^/]+/notes$")),
+    ("DELETE", re.compile(r"^/api/datasets/[^/]+/notes/[^/]+$")),
+    ("POST", re.compile(r"^/api/knowledge/reindex$")),
+]
+
+
+@app.middleware("http")
+async def demo_guard(request, call_next):
+    if DEMO_MODE and any(request.method == method and pattern.match(request.url.path) for method, pattern in DEMO_BLOCKED):
+        return JSONResponse({"detail": "This is turned off in the public demo. Run InsightForge locally to use your own data."}, status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -45,9 +63,31 @@ async def observe_requests(request, call_next):
     return response
 
 
+def seed_demo_data() -> None:
+    """Give a fresh demo database one sample dataset and one note, so every page has something to show."""
+    if storage.list_datasets():
+        return
+    df = validate_column_names(pd.read_csv(Path(__file__).parent / "static" / "sample_revenue.csv"))
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=DATA_DIR, suffix=".csv", delete=False) as tmp:
+        csv_path = Path(tmp.name)
+    df.to_csv(csv_path, index=False)
+    dataset_id = uuid.uuid4().hex
+    now = datetime.now(timezone.utc).isoformat()
+    metadata = {"id": dataset_id, "name": "sample_revenue.csv", "rows": int(len(df)), "columns": int(len(df.columns)), "column_names": [str(c) for c in df.columns], "created_at": now, "updated_at": now, "active_file": "original.csv"}
+    storage.save_dataset(dataset_id, csv_path, metadata, df)
+    index_profile_quietly(dataset_id, metadata["name"], df)
+    try:
+        knowledge.add_note(dataset_id, "West December promotion (sample note)", "The west region ran a large promotion in December, which pushed up its revenue.")
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Could not add the demo note: %s", exc)
+
+
 @app.on_event("startup")
 def startup():
     storage.initialize()
+    if DEMO_MODE:
+        seed_demo_data()
 
 
 @app.on_event("shutdown")
@@ -146,7 +186,7 @@ def home():
 def health():
     database = "postgresql" if storage._postgres_enabled() else "local files"
     ready = storage.database_health()
-    return {"status": "ok" if ready else "degraded", "database": database, "database_ready": ready, "ai_enabled": bool(assistant.LLM_API_KEY),
+    return {"status": "ok" if ready else "degraded", "database": database, "database_ready": ready, "ai_enabled": bool(assistant.LLM_API_KEY), "demo": DEMO_MODE,
             "embeddings": {"provider": embeddings.provider(), "model": embeddings.model_name()}}
 
 
