@@ -38,18 +38,20 @@ async function loadDataset(id) {
   currentId=id;
   const [metaList, profile, overview]=await Promise.all([api('/api/datasets'),api(`/api/datasets/${id}/profile`),api(`/api/datasets/${id}/analysis`)]);
   const meta=metaList.datasets.find(d=>d.id===id);
-  currentProfile=profile; showWorkspace(); $('dataset-name').textContent=meta?.name||'Dataset overview'; $('dataset-subtitle').textContent=`${fmt(profile.rows)} rows · ${profile.columns} columns · Uploaded locally`;
+  currentProfile=profile; showWorkspace(); $('dataset-name').textContent=meta?.name||'Dataset overview'; $('dataset-subtitle').textContent=`${fmt(profile.rows)} rows · ${profile.columns} columns · ${demoMode?'Sample dataset':'Uploaded locally'}`;
   $('metrics').innerHTML=[['ROWS',fmt(profile.rows),'Records in this dataset'],['COLUMNS',fmt(profile.columns),'Fields available to explore'],['MISSING VALUES',fmt(profile.column_details.reduce((a,c)=>a+c.missing,0)),'Across all columns'],['DUPLICATES',fmt(profile.duplicate_rows),'Duplicate rows found']].map(([l,v,f])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value">${v}</div><div class="metric-foot">${f}</div></div>`).join('');
   $('profile-body').innerHTML=profile.column_details.map(c=>`<tr><td>${esc(c.name)}</td><td><span class="type-pill">${esc(c.dtype)}</span></td><td><span class="missing-bar"><i style="width:${Math.min(100,c.missing_pct)}%"></i></span>${c.missing_pct}%</td><td>${fmt(c.unique)}</td><td>${c.kind==='numeric'?`${esc(c.min)} – ${esc(c.max)}`:esc(c.samples.join(', ')||'—')}</td></tr>`).join('');
   const cols=profile.column_details.map(c=>c.name); ['chart-x','chart-y'].forEach(id=>$(id).innerHTML=cols.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join(''));
   const numeric=profile.column_details.filter(c=>c.kind==='numeric').map(c=>c.name);
-  const dates=profile.column_details.filter(c=>/date|time|day|timestamp/i.test(c.name)||c.samples.some(v=>!Number.isNaN(Date.parse(v)))).map(c=>c.name);
-  const categorical=profile.column_details.filter(c=>c.kind!=='numeric').map(c=>c.name);
+  const byName=profile.column_details.filter(c=>/date|time|day|timestamp/i.test(c.name)).map(c=>c.name);
+  const dates=byName.length?byName:profile.column_details.filter(c=>c.kind!=='numeric'&&c.samples.some(v=>!Number.isNaN(Date.parse(v)))).map(c=>c.name);
+  const categorical=profile.column_details.filter(c=>c.kind!=='numeric'&&!dates.includes(c.name)).map(c=>c.name);
   $('decision-date').innerHTML=dates.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
   $('decision-metric').innerHTML=numeric.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
   $('decision-segment').innerHTML='<option value="">No breakdown</option>'+categorical.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
   const revenue=numeric.find(c=>/revenue|sales|amount|profit|total/i.test(c)); if(revenue)$('decision-metric').value=revenue;
   const segment=categorical.find(c=>/region|product|category|segment|channel/i.test(c)); if(segment)$('decision-segment').value=segment;
+  if(demoMode)$('decision-period').value='month';
   $('decision-btn').disabled=!dates.length||!numeric.length;
   const correlations=overview.correlations;
   $('correlation-list').innerHTML=correlations.length?correlations.slice(0,8).map(c=>`<div class="corr-item"><span>${esc(c.left)} ↔ ${esc(c.right)}</span><span class="corr-track"><i style="width:${Math.abs(c.value)*100}%"></i></span><span class="corr-value">${c.value>0?'+':''}${c.value.toFixed(2)}</span></div>`).join(''):'<div class="no-results">Add at least two numeric columns with overlapping values to see correlations.</div>';
@@ -87,7 +89,7 @@ $('download-btn').onclick=()=>{window.location=`/api/datasets/${currentId}/downl
 document.querySelectorAll('.nav-item').forEach(b=>b.onclick=()=>{if(b.classList.contains('locked')){toast('Upload a CSV or open one from Your data first.');return;}document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('crumb').textContent=b.textContent.trim();if(currentId){const target={overview:'dataset-name',data:'profile-body',analysis:'correlation-list',assistant:'question'}[b.dataset.view];$(target)?.scrollIntoView({behavior:'smooth',block:'center'});}});
 document.querySelectorAll('.suggestions button').forEach(b=>b.onclick=()=>{$('question').value=b.textContent;ask(b.textContent)});
 updateNav();
-fetch('/api/health').then(r=>r.json()).then(h=>{if(!h.demo)return;demoMode=true;document.body.classList.add('demo');$('demo-banner').classList.remove('hidden');$('workspace-label').textContent='Public demo';$('clean-btn').closest('article').classList.add('hidden');return api('/api/datasets');}).then(r=>{if(r&&r.datasets.length)return loadDataset(r.datasets[0].id);}).catch(()=>{});
+fetch('/api/health').then(r=>r.json()).then(h=>{if(!h.demo)return;demoMode=true;document.body.classList.add('demo');$('demo-banner').classList.remove('hidden');$('workspace-label').textContent='Public demo';const dot=document.querySelector('.ai-dot');if(dot&&!h.ai_enabled)dot.classList.add('hidden');$('clean-btn').closest('article').classList.add('hidden');return api('/api/datasets');}).then(r=>{if(r&&r.datasets.length)return loadDataset(r.datasets[0].id);}).catch(()=>{});
 refreshList().catch(()=>{});
 
 const noteDate=(iso)=>new Date(iso).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
