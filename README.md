@@ -1,5 +1,7 @@
 # InsightForge
 
+[![CI](https://github.com/MayankYadav-1/InsightForge/actions/workflows/ci.yml/badge.svg)](https://github.com/MayankYadav-1/InsightForge/actions/workflows/ci.yml)
+
 InsightForge is a local-first business data analysis workspace. Upload a CSV, inspect its quality, explore descriptive statistics and correlations, build interactive charts, and ask questions answered from real analysis tools. The optional AI layer uses an OpenAI-compatible Chat Completions endpoint; the app works without an API key using grounded local summaries.
 
 ## Quick start (Windows)
