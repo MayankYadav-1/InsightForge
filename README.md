@@ -82,8 +82,7 @@ Uploads are profiled and described in plain sentences, and those descriptions pl
 - Type-aware data profiling, missing-value and duplicate checks
 - Optional missing-value imputation and duplicate removal, preserving the original upload
 - Summary statistics, numeric correlations, categorical counts, and grouped metrics
-- Isolation Forest anomaly detection over selected numeric columns
-- Deterministic IQR and Z-score anomaly checks, plus Isolation Forest for multivariate outliers
+- Anomaly detection: deterministic IQR and Z-score checks, plus Isolation Forest for multivariate outliers over selected numeric columns
 - Named SciPy procedures (Shapiro-Wilk normality, Welch two-group comparison, and Spearman rank correlation) with sample sizes and interpretation caveats
 - **Decision Radar:** compare recent and prior business periods, quantify KPI movement, and rank the regions/products contributing to the change
 - Interactive Plotly charts for distributions, categories, and relationships
@@ -96,7 +95,7 @@ The landing page includes a synthetic sales scenario with a deliberately weakeni
 
 ## Notes and search
 
-A CSV holds numbers but not the reasons behind them. If west orders fell because a promotion ended, nothing in the file says so. Each dataset now has a Notes panel for that kind of context.
+A CSV holds numbers but not the reasons behind them. If west orders fell because a promotion ended, nothing in the file says so. Each dataset has a Notes panel for that kind of context.
 
 When you upload a dataset, InsightForge writes a short description of it and of every column (type, range, examples, missing values). Those descriptions and your notes are split into chunks of about 900 characters, embedded, and stored in PostgreSQL with pgvector, using an HNSW index for cosine similarity. When you ask a question, the four closest chunks above a score cut-off are passed to the model next to the analysis tools, and the answer cites them as [S1], [S2]. The sources are listed under the answer so you can check them. Without an LLM configured, the answer still points to a matching note.
 
@@ -122,8 +121,6 @@ Word matching misses most paraphrases, such as "deliveries stopped because the d
 The notes and questions were written by the project author for one small dataset, so this is a check that retrieval works and a way to compare embedders, not a benchmark. The cut-off is not applied here, only the ranking. To run it yourself with the Docker setup, run the script inside the app container, where it can reach Ollama: `docker compose exec -e EMBEDDING_MODEL=nomic-embed-text -e EMBEDDING_BASE_URL=http://ollama:11434/v1 -e EMBEDDING_API_KEY=ollama insightforge python scripts/eval_retrieval.py`. Leave the `-e` options out to run it with local-hash.
 
 The score cut-off is 0.2 for local-hash, where matches on the test notes scored 0.28 to 0.38 and the next best results 0.16 or less. For semantic models it starts at 0.45, because they give unrelated text higher scores too. Set `RAG_MIN_SCORE` to tune it.
-
-If you upgrade an existing install, datasets uploaded before this version are not in search yet. Call `POST /api/knowledge/reindex` once to add them.
 
 Notes are stored with the dataset and deleted with it. Retrieved text is passed to the model as data, and the system prompt tells it not to follow instructions found in notes or cell values.
 
@@ -168,8 +165,9 @@ $env:INSIGHTFORGE_TEST_DATABASE_URL = "postgresql://postgres:test@localhost:5433
 pytest -q
 docker rm -f insightforge-test-db
 ```
- Database persistence is exercised by running the Docker stack and checking `/api/health`; PostgreSQL schema changes apply through Alembic at app startup. Existing unversioned InsightForge tables are preserved and recorded in the initial migration.
+
+Database persistence is exercised by running the Docker stack and checking `/api/health`; PostgreSQL schema changes apply through Alembic at app startup. Existing unversioned InsightForge tables are preserved and recorded in the initial migration.
 
 ## Design notes
 
-The analysis path is deterministic and computes all returned numeric evidence from the uploaded dataset. The LLM may phrase those results, but it cannot run generated SQL or access arbitrary files. Statistical tests report their sample size and avoid claiming causation. For a maintainable next iteration, the current FastAPI routes, analysis functions, assistant, and storage adapter are kept in separate modules; the browser app and backend are deployed together as one simple service.
+The analysis path is deterministic and computes all returned numeric evidence from the uploaded dataset. The LLM may phrase those results, but it cannot run generated SQL or access arbitrary files. Statistical tests report their sample size and avoid claiming causation. Routes, analysis functions, the assistant and the storage layer live in separate modules. The browser app and the backend ship together as one service.
