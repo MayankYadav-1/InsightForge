@@ -24,13 +24,29 @@ You can run `docker compose up --build -d` (Docker Desktop required). This start
 Download the model once after the containers start:
 
 ```powershell
-docker compose exec ollama ollama pull qwen3:4b
+docker compose exec ollama ollama pull qwen3:4b-instruct
 docker compose exec ollama ollama pull nomic-embed-text
 ```
 
-The second model turns notes and column descriptions into vectors for search (see below). If you skip it, set `EMBEDDING_MODEL=` (empty) in `.env` and InsightForge falls back to its built-in word-matching embedder.
+The chat model is the non-thinking `qwen3:4b-instruct`. The plain `qwen3:4b` tag always spends its token budget on hidden reasoning, so answers can come back empty. The second model turns notes and column descriptions into vectors for search (see below). If you skip it, set `EMBEDDING_MODEL=` (empty) in `.env` and InsightForge falls back to its built-in word-matching embedder.
 
 The default `.env.example` configures the local model with no paid API key. `LLM_TIMEOUT_SECONDS` bounds the response wait for cold model startup (default 120 seconds); `OLLAMA_KEEP_ALIVE` keeps the model resident after a request (default 10 minutes). To use a hosted OpenAI-compatible provider instead, change `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` in `.env`, then recreate the app container. Never commit `.env`.
+
+## Screenshots
+
+Sample data only. Everything runs on the local machine.
+
+**Analysis: correlations and unusual rows**
+
+![Analysis page with key relationships between numeric columns](docs/screenshots/analysis.png)
+
+**Decision Radar: what changed, and which segment explains it**
+
+![Decision Radar comparing monthly revenue by region](docs/screenshots/decision-radar.png)
+
+**Question answered from the data and a saved note, with the source cited**
+
+![Answer citing a saved note as S1](docs/screenshots/cited-answer.png)
 
 ## Architecture
 
