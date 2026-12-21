@@ -34,19 +34,28 @@ The default `.env.example` configures the local model with no paid API key. `LLM
 
 ## Architecture
 
+**When you upload a CSV or add a note**
+
 ```mermaid
-flowchart TD
-    U["Browser"] -->|"upload CSV, add notes, ask questions"| API["FastAPI app"]
-    API -->|"profile, clean, anomalies, tests, Decision Radar"| AN["Analysis: pandas, scikit-learn, SciPy"]
-    API -->|"catalog and rows"| PG[("PostgreSQL with pgvector")]
-    API -->|"original and cleaned CSV"| FILES["Files on disk"]
-    API -->|"column descriptions and notes"| EMB["Embedder: nomic-embed-text via Ollama, or local-hash"]
-    EMB -->|"768-dimension vectors, HNSW index"| PG
-    API -->|"question"| RET["Retrieve closest chunks above the score cut-off"]
-    RET --> PG
-    RET --> LLM["LLM via Ollama: may only call predefined analysis tools"]
-    LLM -->|"tool calls"| AN
-    LLM --> ANS["Validated answer with cited sources"]
+flowchart LR
+    B["Browser"] -->|"upload CSV"| API["FastAPI app"]
+    API --> AN["Profile, clean, analyse<br/>pandas, scikit-learn, SciPy"]
+    API --> FILES["Originals and exports<br/>files on disk"]
+    API --> PG[("PostgreSQL<br/>catalog and rows")]
+    API -->|"column descriptions and notes"| EMB["Embedder<br/>nomic-embed-text or local-hash"]
+    EMB -->|"768-dimension vectors"| VEC[("pgvector<br/>HNSW index")]
+```
+
+**When you ask a question**
+
+```mermaid
+flowchart LR
+    Q["Question"] --> RET["Retrieve the closest chunks<br/>above the score cut-off"]
+    RET -->|"similarity search"| VEC[("pgvector")]
+    RET --> LLM["LLM via Ollama"]
+    LLM -->|"calls"| TOOLS["Predefined analysis tools<br/>no arbitrary SQL"]
+    TOOLS -->|"computed results"| LLM
+    LLM --> ANS["Validated answer<br/>with cited sources"]
 ```
 
 Uploads are profiled and described in plain sentences, and those descriptions plus your notes are embedded and stored next to the data in PostgreSQL. A question retrieves the closest chunks, then the model answers by calling fixed analysis functions on the real data, never by writing SQL, and every answer lists the sources it used. With no LLM configured, the answer is a grounded local summary.
