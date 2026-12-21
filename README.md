@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/MayankYadav-1/InsightForge/actions/workflows/ci.yml/badge.svg)](https://github.com/MayankYadav-1/InsightForge/actions/workflows/ci.yml)
 
+**Live demo:** https://insightforge-tlr2.onrender.com (sample data only; see [Public demo mode](#public-demo-mode))
+
 InsightForge is a local-first business data analysis workspace. Upload a CSV, inspect its quality, explore descriptive statistics and correlations, build interactive charts, and ask questions answered from real analysis tools. The optional AI layer uses an OpenAI-compatible Chat Completions endpoint; the app works without an API key using grounded local summaries.
 
 ## Quick start (Windows)
@@ -154,6 +156,8 @@ This is a single-user local application. Uploaded CSVs are stored on disk and ar
 Set `INSIGHTFORGE_DEMO_MODE=true` to run a read-only copy that is safe to put on a public URL. On the first start with an empty database it loads `sample_revenue.csv` and one sample note, and the app opens straight on that dataset. Uploads, cleaning, note changes, deletes and reindexing are refused with HTTP 403, so a visitor cannot store or remove anything. Charts, Decision Radar, search and questions still work. A banner tells visitors it is a demo.
 
 Answers from the AI model need an Ollama server. A hosted demo without one falls back to the local analysis summaries.
+
+The live demo runs on Render's free web service with a Neon Postgres database (pgvector enabled). It sleeps after 15 minutes without traffic, so the first visit can take about a minute to wake up. AI answers are off there because no Ollama server is attached; Decision Radar, charts and the analysis views run on the real sample data.
 
 ## Verify the project
 
