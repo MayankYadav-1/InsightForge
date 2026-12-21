@@ -1,8 +1,10 @@
 """Measure how well search finds the right note or column.
 
-Uses the bundled sample dataset plus four made-up notes, and two kinds of
+Uses the bundled sample dataset plus fifteen made-up notes, and two kinds of
 questions: ones that share words with the answer, and paraphrases that mostly
-don't. The paraphrases are where a semantic model should beat local-hash.
+don't. Every question has exactly one correct source. The notes and questions
+live in retrieval_eval_set.py. The paraphrases are where a semantic model
+should beat local-hash.
 
     python scripts/eval_retrieval.py                              # local-hash
     EMBEDDING_MODEL=nomic-embed-text EMBEDDING_BASE_URL=http://localhost:11434/v1 python scripts/eval_retrieval.py
@@ -22,28 +24,7 @@ import pandas as pd  # noqa: E402
 
 from app import embeddings, knowledge, storage  # noqa: E402
 
-NOTES = {
-    "promo": ("West promotion ended", "The west region ran a 20% discount until the end of the quarter. "
-                                     "When it stopped, west orders dropped while the other regions stayed flat."),
-    "warehouse": ("North warehouse move", "The north warehouse moved to a new building in May and shipments were paused for a week."),
-    "pricing": ("Software price increase", "Software licences went up 8% on 1 June for every customer."),
-    "counter": ("Store traffic counter fault", "The visit counter in southern stores broke for two weeks, so store_visits under-counts that period."),
-}
-
-QUESTIONS = [
-    ("shared words", "why did west orders drop after the discount ended", "note:promo"),
-    ("shared words", "north warehouse shipments paused", "note:warehouse"),
-    ("shared words", "software licence price increase", "note:pricing"),
-    ("shared words", "store visit counter broke", "note:counter"),
-    ("shared words", "discount rate column", "column:discount_rate"),
-    ("shared words", "revenue values", "column:revenue"),
-    ("shared words", "which product categories are there", "column:product_category"),
-    ("shared words", "how many rows and columns does the dataset have", "dataset:summary"),
-    ("paraphrase", "sales fell once the sale finished out west", "note:promo"),
-    ("paraphrase", "deliveries stopped because the depot relocated", "note:warehouse"),
-    ("paraphrase", "subscriptions became more expensive", "note:pricing"),
-    ("paraphrase", "foot traffic numbers are wrong for shops in the south", "note:counter"),
-]
+from retrieval_eval_set import NOTES, QUESTIONS  # noqa: E402
 
 
 def main() -> None:
@@ -72,7 +53,8 @@ def main() -> None:
             hit1 = sum(r == 1 for r in ranks) / n
             hit3 = sum(r is not None and r <= 3 for r in ranks) / n
             mrr = sum(1 / r for r in ranks if r) / n
-            print(f"{group:<13} n={n:<3} hit@1={hit1:.2f}  hit@3={hit3:.2f}  MRR={mrr:.2f}")
+            hit5 = sum(r is not None and r <= 5 for r in ranks) / n
+            print(f"{group:<13} n={n:<3} recall@1={hit1:.2f}  recall@3={hit3:.2f}  recall@5={hit5:.2f}  MRR={mrr:.2f}")
 
 
 if __name__ == "__main__":

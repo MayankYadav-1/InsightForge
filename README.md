@@ -60,14 +60,22 @@ The search box at the top searches notes and column descriptions across all data
 
 Embeddings come from any OpenAI-compatible `/embeddings` endpoint. The Docker setup uses `nomic-embed-text` through Ollama, so nothing leaves your machine. Vectors are 768 dimensions; a model with a different size is rejected with a clear error instead of being stored. Each vector records the model that made it, and search only compares vectors from the current model. After switching models, call `POST /api/knowledge/reindex`.
 
-With no embedding model set, a hashing embedder built on scikit-learn is used instead. It needs no download, which keeps the no-Docker quick start and the tests working, but it matches words, not meaning. `scripts/eval_retrieval.py` measures this on the sample dataset with four test notes and twelve questions:
+With no embedding model set, a hashing embedder built on scikit-learn is used instead. It needs no download, which keeps the no-Docker quick start and the tests working, but it matches words, not meaning.
 
-| Embedder | Questions sharing words with the answer (8) | Paraphrased questions (4) |
-|---|---|---|
-| local-hash | 8 of 8 found first | 1 of 4 found first, 2 of 4 in the top 3 |
-| nomic-embed-text (Ollama) | 8 of 8 found first | 4 of 4 found first |
+`scripts/eval_retrieval.py` measures retrieval on the sample dataset with 15 test notes and 63 questions. Each question has exactly one correct source (a note, a column description or the dataset overview), and the notes include near neighbours such as two price changes and two store problems, so the right one has to beat a close rival. 29 questions reuse the words of the answer; 34 are paraphrases written to avoid them. The table shows how often the correct source was ranked first (recall@1), in the top three and in the top five:
 
-Word matching misses most paraphrases, such as "deliveries stopped because the depot relocated" for a note about a warehouse move; nomic-embed-text found all four. Twelve questions is a small test, so treat these as a sanity check rather than a benchmark. To run it yourself with the Docker setup, run the script inside the app container, where it can reach Ollama: `docker compose exec insightforge python scripts/eval_retrieval.py`.
+| Embedder | Question type | recall@1 | recall@3 | recall@5 |
+|---|---|---|---|---|
+| local-hash | shares words (29) | 0.90 | 1.00 | 1.00 |
+| local-hash | paraphrase (34) | 0.15 | 0.35 | 0.44 |
+| local-hash | all (63) | 0.49 | 0.65 | 0.70 |
+| nomic-embed-text (Ollama) | shares words (29) | 0.97 | 1.00 | 1.00 |
+| nomic-embed-text (Ollama) | paraphrase (34) | 0.79 | 0.88 | 0.94 |
+| nomic-embed-text (Ollama) | all (63) | 0.87 | 0.94 | 0.97 |
+
+Word matching misses most paraphrases, such as "deliveries stopped because the depot relocated" for a note about a warehouse move; nomic-embed-text ranked it first, and in total 55 of the 63 questions had the right source first, against 31 for local-hash. Its remaining misses are mostly questions about plain columns, for example "how many items were sold in each order" for the `units` column: those descriptions are made of statistics, not meaning, so they are the weakest to match.
+
+The notes and questions were written by the project author for one small dataset, so this is a check that retrieval works and a way to compare embedders, not a benchmark. The cut-off is not applied here, only the ranking. To run it yourself with the Docker setup, run the script inside the app container, where it can reach Ollama: `docker compose exec -e EMBEDDING_MODEL=nomic-embed-text -e EMBEDDING_BASE_URL=http://ollama:11434/v1 -e EMBEDDING_API_KEY=ollama insightforge python scripts/eval_retrieval.py`. Leave the `-e` options out to run it with local-hash.
 
 The score cut-off is 0.2 for local-hash, where matches on the test notes scored 0.28 to 0.38 and the next best results 0.16 or less. For semantic models it starts at 0.45, because they give unrelated text higher scores too. Set `RAG_MIN_SCORE` to tune it.
 
