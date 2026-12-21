@@ -37,7 +37,8 @@ def initialize() -> None:
     command.upgrade(migration_config, "head")
     from psycopg_pool import ConnectionPool
     if _pool is None:
-        _pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=8, open=False)
+        # check= drops connections that a serverless database closed while it was idle.
+        _pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=8, open=False, check=ConnectionPool.check_connection)
         _pool.open(wait=True)
     # Import local catalogs created before the PostgreSQL catalog was enabled.
     for folder in DATA_DIR.iterdir():
